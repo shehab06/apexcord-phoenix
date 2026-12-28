@@ -44,61 +44,18 @@ const settings = phoenix.settings.define({
   },
   privacyMode: {
     type: "switch",
-    title: "StreamProof Privacy Mode (Ctrl+Shift+P)",
-    description: "Collapses DMs/channel sidebar, hides friend/DM request badges, closes Hub & mutes toasts.",
+    title: "StreamProof Privacy Mode",
+    description: "Collapses DMs/channel sidebar, hides request badges, closes Hub & mutes toasts.",
     default: false,
     onChange(on) { applyPrivacyMode(on); },
-  },
-  unlockStreamHd: {
-    type: "switch",
-    title: "Unlock HD / Source 60 FPS Streaming",
-    description: "Unlocks Go Live Nitro & boost quality tiers locally.",
-    default: true,
-    onChange() { syncNativeTweaks(); },
-  },
-  noCallIdle: {
-    type: "switch",
-    title: "Never Disconnect Solo / AFK Calls",
-    description: "Disables 3-minute solo DM call disconnect and guild AFK move.",
-    default: true,
-    onChange() { syncNativeTweaks(); },
-  },
-  unlockAvatars: {
-    type: "switch",
-    title: "Unlock Avatar Save & Copy",
-    description: "Allows saving and copying avatars in the media viewer.",
-    default: true,
-    onChange() { syncNativeTweaks(); },
-  },
-  stayAfterForward: {
-    type: "switch",
-    title: "Stay in Channel After Forwarding",
-    description: "Keeps your current channel open when forwarding a message.",
-    default: true,
-    onChange() { syncNativeTweaks(); },
-  },
-  spotifyKeepPlaying: {
-    type: "switch",
-    title: "Spotify: Never Pause in Voice",
-    description: "Stops Discord from pausing Spotify after 30s of talking.",
-    default: true,
-    onChange() { syncNativeTweaks(); },
-  },
-  spotifyKeepIdle: {
-    type: "switch",
-    title: "Spotify: Keep Status When Idle",
-    description: "Keeps your Spotify listening status visible while idle.",
-    default: true,
-    onChange() { syncNativeTweaks(); },
   },
   autoEnrollQuests: { type: "switch", title: "Auto-Enroll Quests", default: true },
   autoClaimQuests: { type: "switch", title: "Auto-Claim Completed Quests", default: true },
   safeQuestPacing: { type: "switch", title: "Safe 1x Quest Pacing", default: true },
 });
 
-// ── Native Sunbird Tweaks & Real StreamProof Privacy Mode ────────────────────
+// ── Real StreamProof Privacy Mode (user-triggered only, never hooks on boot) ─
 let privacyRemovers = [];
-let tweakRemovers = [];
 
 function clearRemovers(arr) {
   while (arr.length) {
@@ -122,35 +79,8 @@ function applyPrivacyMode(on) {
     }
     if (acctHubBtn && acctHubBtn.update) acctHubBtn.update({ tint: 0xfff43f5e, label: "Apexcord Hub (Privacy ON)" });
   } else {
-    if (acctHubBtn && acctHubBtn.update) acctHubBtn.update({ tint: null, label: "Apexcord Hub (Ctrl+Shift+H)" });
+    if (acctHubBtn && acctHubBtn.update) acctHubBtn.update({ tint: null, label: "Apexcord Hub" });
     safeToast("StreamProof Privacy Mode: OFF (sidebar restored)");
-  }
-}
-
-function syncNativeTweaks() {
-  clearRemovers(tweakRemovers);
-  if (phoenix.ui) {
-    if (settings.unlockStreamHd && typeof phoenix.ui.unlockStreamQuality === "function") {
-      try { tweakRemovers.push(phoenix.ui.unlockStreamQuality()); } catch {}
-    }
-    if (settings.noCallIdle && typeof phoenix.ui.disableCallIdle === "function") {
-      try { tweakRemovers.push(phoenix.ui.disableCallIdle("dmCall")); } catch {}
-      try { tweakRemovers.push(phoenix.ui.disableCallIdle("guildAfk")); } catch {}
-    }
-    if (settings.unlockAvatars && typeof phoenix.ui.unlockAvatarViewer === "function") {
-      try { tweakRemovers.push(phoenix.ui.unlockAvatarViewer()); } catch {}
-    }
-    if (settings.stayAfterForward && typeof phoenix.ui.stayAfterForward === "function") {
-      try { tweakRemovers.push(phoenix.ui.stayAfterForward()); } catch {}
-    }
-  }
-  if (phoenix.spotify) {
-    if (settings.spotifyKeepPlaying && typeof phoenix.spotify.keepPlayingInVoice === "function") {
-      try { tweakRemovers.push(phoenix.spotify.keepPlayingInVoice()); } catch {}
-    }
-    if (settings.spotifyKeepIdle && typeof phoenix.spotify.keepActivityWhenIdle === "function") {
-      try { tweakRemovers.push(phoenix.spotify.keepActivityWhenIdle()); } catch {}
-    }
   }
 }
 
@@ -575,22 +505,10 @@ function buildDashboard() {
     },
     {
       type: "switch",
-      title: "StreamProof Privacy Mode (Ctrl+Shift+P)",
+      title: "StreamProof Privacy Mode",
       description: "Collapses DMs & channel sidebar, hides request badges, closes Hub & mutes toasts.",
       value: Boolean(settings.privacyMode),
       onToggle(on) { settings.privacyMode = on; applyPrivacyMode(on); if (!on) renderPanel(); },
-    },
-    {
-      type: "switch",
-      title: "Unlock HD / Source 60 FPS Streaming",
-      value: Boolean(settings.unlockStreamHd),
-      onToggle(on) { settings.unlockStreamHd = on; syncNativeTweaks(); renderPanel(); },
-    },
-    {
-      type: "switch",
-      title: "Never Disconnect Solo / AFK Voice Calls",
-      value: Boolean(settings.noCallIdle),
-      onToggle(on) { settings.noCallIdle = on; syncNativeTweaks(); renderPanel(); },
     },
     {
       type: "buttons",
@@ -1081,17 +999,11 @@ function buildOptionsTab() {
     ...buildTabBar(),
     {
       type: "notice",
-      title: "Global Hotkeys (Work Anywhere in Discord)",
-      text: "• Ctrl+Shift+H — Open / Close Apexcord Hub\n• Ctrl+Shift+P — Panic StreamProof Privacy Mode\n• Server List ('Apexcord' under Home) & Bottom-Left Account Bar star icon open Hub from anywhere!",
+      title: "Open Apexcord Hub From Anywhere",
+      text: "Click the Star icon in the bottom-left Account Bar (next to Mute/Deafen) from Home, Friends, DMs, or any Server!",
     },
     { type: "switch", title: "Silent Typing (204)", value: Boolean(settings.silentTyping), onToggle(on) { settings.silentTyping = on; renderPanel(); } },
     { type: "switch", title: "StreamProof Privacy Mode", value: Boolean(settings.privacyMode), onToggle(on) { settings.privacyMode = on; applyPrivacyMode(on); if (!on) renderPanel(); } },
-    { type: "switch", title: "Unlock HD / 60fps Streaming", value: Boolean(settings.unlockStreamHd), onToggle(on) { settings.unlockStreamHd = on; syncNativeTweaks(); renderPanel(); } },
-    { type: "switch", title: "Never Disconnect Solo / AFK Calls", value: Boolean(settings.noCallIdle), onToggle(on) { settings.noCallIdle = on; syncNativeTweaks(); renderPanel(); } },
-    { type: "switch", title: "Unlock Avatar Save/Copy", value: Boolean(settings.unlockAvatars), onToggle(on) { settings.unlockAvatars = on; syncNativeTweaks(); renderPanel(); } },
-    { type: "switch", title: "Stay in Channel After Forwarding", value: Boolean(settings.stayAfterForward), onToggle(on) { settings.stayAfterForward = on; syncNativeTweaks(); renderPanel(); } },
-    { type: "switch", title: "Spotify: Never Pause in Voice", value: Boolean(settings.spotifyKeepPlaying), onToggle(on) { settings.spotifyKeepPlaying = on; syncNativeTweaks(); renderPanel(); } },
-    { type: "switch", title: "Spotify: Keep Status When Idle", value: Boolean(settings.spotifyKeepIdle), onToggle(on) { settings.spotifyKeepIdle = on; syncNativeTweaks(); renderPanel(); } },
     { type: "switch", title: "Auto-Enroll Quests", value: Boolean(settings.autoEnrollQuests), onToggle(on) { settings.autoEnrollQuests = on; renderPanel(); } },
     { type: "switch", title: "Auto-Claim Quests", value: Boolean(settings.autoClaimQuests), onToggle(on) { settings.autoClaimQuests = on; renderPanel(); } },
     { type: "switch", title: "Safe 1x Quest Pacing", value: Boolean(settings.safeQuestPacing), onToggle(on) { settings.safeQuestPacing = on; renderPanel(); } },
@@ -1137,49 +1049,25 @@ function renderPanel() {
 
 // ── Global Launchers (Works on Home, Friends, DMs, AND Servers!) ─────────────
 if (phoenix.ui) {
-  // 1. Server list button right under Home (always visible!)
-  if (typeof phoenix.ui.addServerListButton === "function") {
-    try { phoenix.ui.addServerListButton({ label: "Apexcord", onPress: toggleHub }); } catch {}
-  }
-  // 2. Bottom-left account bar star button (always visible!)
+  // 1. Bottom-left account bar star button (always visible on Home, Friends, DMs, Servers!)
   if (typeof phoenix.ui.addAccountButton === "function") {
     try {
       acctHubBtn = phoenix.ui.addAccountButton({
-        label: "Apexcord Hub (Ctrl+Shift+H)",
+        label: "Apexcord Hub",
         icon: ICON_HUB_SVG,
         tint: settings.privacyMode ? 0xfff43f5e : undefined,
         onPress: toggleHub,
       });
     } catch {}
   }
-  // 3. Top-right channel header button
+  // 2. Top-right channel header button
   if (typeof phoenix.ui.addHeaderButton === "function") {
     phoenix.ui.addHeaderButton({ label: "Apexcord Hub", icon: "res://ic_mana_panel_open", onPress: toggleHub });
   }
-  // 4. Global Discord hotkeys: Ctrl+Shift+H (Hub) & Ctrl+Shift+P (Privacy Panic)
-  if (typeof phoenix.ui.addShortcut === "function") {
-    try { phoenix.ui.addShortcut({ key: "h", ctrl: true, shift: true, run: toggleHub }); } catch {}
-    try {
-      phoenix.ui.addShortcut({
-        key: "p",
-        ctrl: true,
-        shift: true,
-        run() {
-          settings.privacyMode = !settings.privacyMode;
-          applyPrivacyMode(Boolean(settings.privacyMode));
-        },
-      });
-    } catch {}
-  }
 }
-
-// Apply native tweaks & saved privacy state on boot
-syncNativeTweaks();
-if (settings.privacyMode) applyPrivacyMode(true);
 
 phoenix.onUnload(() => {
   clearRemovers(privacyRemovers);
-  clearRemovers(tweakRemovers);
   if (panel) { panel.close(); panel = null; }
 });
 
