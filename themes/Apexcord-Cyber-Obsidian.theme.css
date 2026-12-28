@@ -1,0 +1,32 @@
+/**
+ * @name Apexcord Cyber-Obsidian
+ * @description Sleek midnight obsidian theme with crisp surface separation and electric Cyber Sky accents.
+ * @author Sh3hab
+ * @version 1.1.0
+ * @mode dark
+ */
+
+:root,
+.theme-dark {
+  /* Sleek Obsidian Surface Hierarchy */
+  --bg-tertiary: #080a10;
+  --bg-secondary: #0e111a;
+  --bg-primary: #111520;
+  --bg-elevated: #171c2b;
+  --channeltextarea-background: #151a28;
+
+  /* Crisp Electric Sky Accent */
+  --accent-color: #38bdf8;
+  --brand-experiment: #38bdf8;
+  --brand-500: #38bdf8;
+
+  /* Clean High-Contrast Typography */
+  --text-normal: #eef2f8;
+  --text-muted: #8b98b0;
+  --header-primary: #f8fafc;
+  --header-secondary: #cbd5e1;
+
+  /* Refined Hairline Borders & Smooth Rounding */
+  --ui-border-color: #1f273a;
+  --radius-scale: 1.1;
+}
