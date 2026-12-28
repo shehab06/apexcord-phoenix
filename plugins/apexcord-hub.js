@@ -1,5 +1,5 @@
-// @description Apexcord Hub â€” Global 1-Click Control Center (Silent Typing 204, Real StreamProof Privacy, Auto-Quest + Orbs Nitro, Fixed Chat FX & Spoilers, Translator, Timestamps, Party Games, Voice & Spotify Tweaks, Notes, Macros, Focus Timer, Purge, Backup)
-// @version 5.0.0
+// @description Apexcord Hub - Global 1-Click Control Center (Silent Typing, Auto-Quest + Orbs Nitro, Chat FX & Spoilers, Translator, Timestamps, Party Games, Notes, Macros, Focus Timer, Purge, Backup)
+// @version 5.1.0
 // @author Sh3hab
 // @platform desktop
 // @permissions gateway discord discord-read discord-write files http messages
@@ -13,13 +13,12 @@ const DISCORD_EPOCH = 1420070400000;
 const ICON_HUB_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
 
 const AUTOCOMPLETE_TASKS = ["WATCH_VIDEO", "WATCH_VIDEO_ON_MOBILE", "PLAY_ON_DESKTOP", "STREAM_ON_DESKTOP"];
-const SKIP_TASKS = ["PLAY_ACTIVITY", "ACHIEVEMENT_IN_ACTIVITY", "PLAY_ON_XBOX", "PLAY_ON_PLAYSTATION"];
 
 const settings = phoenix.settings.define({
   silentTyping: {
     type: "switch",
     title: "Silent Typing",
-    description: "Blocks outgoing POST /typing with 204 No Content so nobody sees 'is typing...'.",
+    description: "Drops outgoing POST /typing requests so nobody sees 'is typing...'.",
     default: true,
   },
   chatFxMode: {
@@ -30,85 +29,47 @@ const settings = phoenix.settings.define({
     options: [
       { value: "off", label: "Off (Normal)" },
       { value: "spoiler_word", label: "Spoiler Every Word (||word||)" },
-      { value: "spoiler_char", label: "Spoiler Every Letter (fixed!)" },
+      { value: "spoiler_char", label: "Spoiler Every Letter" },
       { value: "spoiler_full", label: "Full Message Spoiler (||msg||)" },
       { value: "mock", label: "Mocking (mOcKiNg)" },
-      { value: "smallcaps", label: "Small Caps (á´€á´˜á´‡xá´„á´Ê€á´…)" },
-      { value: "vaporwave", label: "Vaporwave (ï½ï½…ï½“ï½”ï½ˆï½…ï½”ï½‰ï½ƒ)" },
-      { value: "upsidedown", label: "Upside Down (uÊopÇpÄ±sdn)" },
+      { value: "smallcaps", label: "Small Caps" },
+      { value: "vaporwave", label: "Vaporwave (Fullwidth)" },
+      { value: "upsidedown", label: "Upside Down" },
       { value: "uwu", label: "UWU-ifier" },
-      { value: "clap", label: "Clap (ðŸ‘)" },
+      { value: "clap", label: "Clap Between Words" },
       { value: "regional", label: "Regional Emoji" },
       { value: "codeblock", label: "Code Block (```)" },
     ],
-  },
-  privacyMode: {
-    type: "switch",
-    title: "StreamProof Privacy Mode",
-    description: "Collapses DMs/channel sidebar, hides request badges, closes Hub & mutes toasts.",
-    default: false,
-    onChange(on) { applyPrivacyMode(on); },
   },
   autoEnrollQuests: { type: "switch", title: "Auto-Enroll Quests", default: true },
   autoClaimQuests: { type: "switch", title: "Auto-Claim Completed Quests", default: true },
   safeQuestPacing: { type: "switch", title: "Safe 1x Quest Pacing", default: true },
 });
 
-// â”€â”€ Real StreamProof Privacy Mode (user-triggered only, never hooks on boot) â”€
-let privacyRemovers = [];
-
-function clearRemovers(arr) {
-  while (arr.length) {
-    const fn = arr.pop();
-    try { if (typeof fn === "function") fn(); } catch {}
-  }
-}
-
-function applyPrivacyMode(on) {
-  clearRemovers(privacyRemovers);
-  if (on) {
-    if (panel) { panel.close(); panel = null; }
-    if (phoenix.ui) {
-      if (typeof phoenix.ui.collapseChannels === "function") {
-        try { privacyRemovers.push(phoenix.ui.collapseChannels()); } catch {}
-      }
-      if (typeof phoenix.ui.hideCount === "function") {
-        try { privacyRemovers.push(phoenix.ui.hideCount("friendRequests")); } catch {}
-        try { privacyRemovers.push(phoenix.ui.hideCount("messageRequests")); } catch {}
-      }
-    }
-    if (acctHubBtn && acctHubBtn.update) acctHubBtn.update({ tint: 0xfff43f5e, label: "Apexcord Hub (Privacy ON)" });
-  } else {
-    if (acctHubBtn && acctHubBtn.update) acctHubBtn.update({ tint: null, label: "Apexcord Hub" });
-    safeToast("StreamProof Privacy Mode: OFF (sidebar restored)");
-  }
-}
-
 function safeToast(msg) {
-  if (settings.privacyMode) return;
   if (phoenix.ui && typeof phoenix.ui.toast === "function") phoenix.ui.toast(msg);
 }
 
-// â”€â”€ Rock-Solid Silent Typing (requires `discord` permission!) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Rock-Solid Silent Typing (hard-drops POST /typing before network) ────────
 let typingBlockedCount = 0;
 if (phoenix.discord && typeof phoenix.discord.onRequest === "function") {
   phoenix.discord.onRequest({ method: "POST", pathSuffix: "/typing" }, () => {
     if (settings.silentTyping) {
       typingBlockedCount++;
-      return { response: { status: 204, body: "" } };
+      return false;
     }
   });
 }
 
-// â”€â”€ Fixed Outgoing Chat FX Transformer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Fixed Outgoing Chat FX Transformer ───────────────────────────────────────
 const FLIP = {
-  a:"É",b:"q",c:"É”",d:"p",e:"Ç",f:"ÉŸ",g:"Æƒ",h:"É¥",i:"Ä±",j:"É¾",k:"Êž",l:"l",m:"É¯",
-  n:"u",o:"o",p:"d",q:"b",r:"É¹",s:"s",t:"Ê‡",u:"n",v:"ÊŒ",w:"Ê",x:"x",y:"ÊŽ",z:"z",
-  "!":"Â¡","?":"Â¿",".":"Ë™",",":"'","(": ")",")":"(",
+  a:"\u0250",b:"q",c:"\u0254",d:"p",e:"\u01dd",f:"\u025f",g:"\u0183",h:"\u0265",i:"\u0131",j:"\u027e",k:"\u029e",l:"l",m:"\u026f",
+  n:"u",o:"o",p:"d",q:"b",r:"\u0279",s:"s",t:"\u0287",u:"n",v:"\u028c",w:"\u028d",x:"x",y:"\u028e",z:"z",
+  "!":"\u00a1","?":"\u00bf",".":"\u02d9",",":"'","(": ")",")":"(",
 };
 const SMALLCAPS = {
-  a:"á´€",b:"Ê™",c:"á´„",d:"á´…",e:"á´‡",f:"Ò“",g:"É¢",h:"Êœ",i:"Éª",j:"á´Š",k:"á´‹",l:"ÊŸ",m:"á´",
-  n:"É´",o:"á´",p:"á´˜",q:"Ç«",r:"Ê€",s:"s",t:"á´›",u:"á´œ",v:"á´ ",w:"á´¡",x:"x",y:"Ê",z:"á´¢",
+  a:"\u1d00",b:"\u0299",c:"\u1d04",d:"\u1d05",e:"\u1d07",f:"\u0493",g:"\u0262",h:"\u029c",i:"\u026a",j:"\u1d0a",k:"\u1d0b",l:"\u029f",m:"\u1d0d",
+  n:"\u0274",o:"\u1d0f",p:"\u1d18",q:"\u01eb",r:"\u0280",s:"s",t:"\u1d1b",u:"\u1d1c",v:"\u1d20",w:"\u1d21",x:"x",y:"\u028f",z:"\u1d22",
 };
 function applyFx(text, mode) {
   if (!text || !mode || mode === "off") return text;
@@ -116,7 +77,6 @@ function applyFx(text, mode) {
     return text.split(/(\s+)/).map((tok) => (!tok || /^\s+$/.test(tok) ? tok : `||${tok}||`)).join("");
   }
   if (mode === "spoiler_char") {
-    // Separate adjacent spoilers with U+200B so Discord never sees `||||` and breaks parsing!
     return Array.from(text).map((c) => (c === " " ? " " : `||${c}||`)).join("\u200B");
   }
   if (mode === "spoiler_full") {
@@ -130,7 +90,7 @@ function applyFx(text, mode) {
     return Array.from(text).map((c) => SMALLCAPS[c.toLowerCase()] || c).join("");
   }
   if (mode === "vaporwave") {
-    return Array.from(text).map((c) => { const n = c.charCodeAt(0); return n === 32 ? "ã€€" : (n >= 33 && n <= 126) ? String.fromCharCode(n + 0xfee0) : c; }).join("");
+    return Array.from(text).map((c) => { const n = c.charCodeAt(0); return n === 32 ? "\u3000" : (n >= 33 && n <= 126) ? String.fromCharCode(n + 0xfee0) : c; }).join("");
   }
   if (mode === "upsidedown") {
     return Array.from(text).reverse().map((c) => FLIP[c] || FLIP[c.toLowerCase()] || c).join("");
@@ -139,7 +99,7 @@ function applyFx(text, mode) {
     return text.replace(/[rl]/g, "w").replace(/[RL]/g, "W").replace(/n([aeiou])/gi, "ny$1") + " uwu";
   }
   if (mode === "clap") {
-    return text.trim().split(/\s+/).join(" ðŸ‘ ");
+    return text.trim().split(/\s+/).join(" \ud83d\udc4f ");
   }
   if (mode === "regional") {
     return Array.from(text.toLowerCase()).map((c) => (c >= "a" && c <= "z" ? `:regional_indicator_${c}:` : c === " " ? "   " : c)).join(" ");
@@ -158,9 +118,8 @@ if (phoenix.messages && typeof phoenix.messages.onSend === "function") {
   });
 }
 
-// â”€â”€ State â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── State ─────────────────────────────────────────────────────────────────────
 let panel = null;
-let acctHubBtn = null;
 let activeTab = "dashboard";
 let currentUser = null;
 let currentUserId = null;
@@ -205,7 +164,7 @@ let questStatusText = "Click 'Fetch Quests & Orbs' to load active Discord Quests
 let questRunning = false;
 let questStopRequested = false;
 
-// â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Helpers ───────────────────────────────────────────────────────────────────
 function fmtDuration(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -238,8 +197,8 @@ async function timerLoopTick() {
     if (panel && activeTab === "stats") renderPanel();
     if (timerSec === 0) {
       timerRunning = false;
-      if (!settings.privacyMode && phoenix.ui && phoenix.ui.notify) {
-        phoenix.ui.notify({ title: `â± ${timerName} Complete!`, body: "Your Apexcord timer has finished.", accent: 0xff38bdf8 });
+      if (phoenix.ui && phoenix.ui.notify) {
+        phoenix.ui.notify({ title: `${timerName} Timer Complete!`, body: "Your Apexcord timer has finished.", accent: 0xff38bdf8 });
       }
       if (timerLoop) {
         timerSec = 25 * 60;
@@ -252,7 +211,7 @@ async function timerLoopTick() {
   }
 }
 
-// â”€â”€ Gateway Listeners â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Gateway Listeners ─────────────────────────────────────────────────────────
 if (phoenix.gateway) {
   if (phoenix.gateway.ready) {
     phoenix.on(phoenix.gateway.ready, (p) => {
@@ -288,7 +247,7 @@ if (phoenix.gateway) {
   }
 }
 
-// â”€â”€ Quests & Orbs Engine â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Quests & Orbs Engine ──────────────────────────────────────────────────────
 function getQuestTasks(q) {
   const tc = (q.config && (q.config.task_config_v2 || q.config.task_config)) || null;
   if (!tc || !tc.tasks) return [];
@@ -431,7 +390,7 @@ async function runSingleQuest(q) {
   if (current >= target) {
     if (settings.autoClaimQuests) {
       const claimed = await claimQuest(q);
-      questStatusText = claimed ? `Completed & Claimed "${name}"!` : `Completed "${name}" â€” click Claim Reward.`;
+      questStatusText = claimed ? `Completed & Claimed "${name}"!` : `Completed "${name}" - click Claim Reward.`;
     } else {
       questStatusText = `Completed "${name}"!`;
     }
@@ -461,7 +420,7 @@ async function runAllEligibleQuests() {
   renderPanel();
 }
 
-// â”€â”€ UI Tab Bar (2 clean rows of 4 buttons) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── UI Tab Bar (2 clean rows of 4 buttons) ───────────────────────────────────
 function buildTabBar() {
   return [
     {
@@ -485,7 +444,7 @@ function buildTabBar() {
   ];
 }
 
-// â”€â”€ Tab 1: Home Dashboard â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tab 1: Home Dashboard ────────────────────────────────────────────────────
 function buildDashboard() {
   const userLabel = currentUser ? `${currentUser.global_name || currentUser.username}` : "Connected";
   const here = (phoenix.here && phoenix.here()) || {};
@@ -493,22 +452,15 @@ function buildDashboard() {
     ...buildTabBar(),
     {
       type: "notice",
-      title: `Apexcord Hub v5.0 â€” ${userLabel}`,
-      text: `Silent Typing: ${settings.silentTyping ? `ON (${typingBlockedCount} blocked)` : "OFF"} â€¢ Chat FX: ${settings.chatFxMode} â€¢ Privacy: ${settings.privacyMode ? "ON" : "OFF"}\nSession: ${sessionSent} sent / ${sessionReceived} recv â€¢ Channel: ${here.channelId ? "Open" : "Home/Friends"}`,
+      title: `Apexcord Hub v5.1 - ${userLabel}`,
+      text: `Silent Typing: ${settings.silentTyping ? `ON (${typingBlockedCount} blocked)` : "OFF"} | Chat FX: ${settings.chatFxMode}\nSession: ${sessionSent} sent / ${sessionReceived} recv | Channel: ${here.channelId ? "Open" : "Home / Friends"}`,
     },
     {
       type: "switch",
-      title: "Silent Typing (Guaranteed 204)",
-      description: `Intercepts POST /typing before it leaves Discord (${typingBlockedCount} pings blocked this session).`,
+      title: "Silent Typing",
+      description: `Drops POST /typing before it leaves Discord (${typingBlockedCount} pings blocked this session).`,
       value: Boolean(settings.silentTyping),
       onToggle(on) { settings.silentTyping = on; safeToast(`Silent Typing: ${on ? "ON" : "OFF"}`); renderPanel(); },
-    },
-    {
-      type: "switch",
-      title: "StreamProof Privacy Mode",
-      description: "Collapses DMs & channel sidebar, hides request badges, closes Hub & mutes toasts.",
-      value: Boolean(settings.privacyMode),
-      onToggle(on) { settings.privacyMode = on; applyPrivacyMode(on); if (!on) renderPanel(); },
     },
     {
       type: "buttons",
@@ -521,6 +473,7 @@ function buildDashboard() {
     },
     {
       type: "buttons",
+      title: "Quick Voice Controls",
       buttons: [
         { label: "Toggle Mute", onPress() { if (phoenix.discord.voice) phoenix.discord.voice("toggleMute"); } },
         { label: "Toggle Deafen", onPress() { if (phoenix.discord.voice) phoenix.discord.voice("toggleDeafen"); } },
@@ -530,7 +483,7 @@ function buildDashboard() {
   ];
 }
 
-// â”€â”€ Tab 2: Quests & Orbs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tab 2: Quests & Orbs ─────────────────────────────────────────────────────
 function buildQuestsTab() {
   const sections = [
     ...buildTabBar(),
@@ -552,7 +505,7 @@ function buildQuestsTab() {
           primary: true,
           onPress() {
             if (phoenix.ui && typeof phoenix.ui.openUrl === "function") phoenix.ui.openUrl("discord://shop");
-            safeToast("Opened Discord Shop â€” redeem Orbs for 3-Day Nitro!");
+            safeToast("Opened Discord Shop - redeem Orbs for 3-Day Nitro!");
           },
         },
         { label: "Refresh Orbs", onPress() { fetchOrbsBalance().then(() => renderPanel()); } },
@@ -568,7 +521,7 @@ function buildQuestsTab() {
     const completed = Boolean(q.user_status && q.user_status.completed_at);
     const pct = task ? Math.min(100, Math.round((getQuestProgress(q, task.type) / task.target) * 100)) : 0;
     const status = claimed ? "Claimed" : completed ? "Ready to Claim!" : task ? `${pct}% (${task.type})` : "Console/Activity (Skipped)";
-    sections.push({ type: "text", title: `${name} â€” ${reward}`, text: `Status: ${status}` });
+    sections.push({ type: "text", title: `${name} - ${reward}`, text: `Status: ${status}` });
     if (!claimed && (completed || task)) {
       sections.push({
         type: "buttons",
@@ -581,7 +534,7 @@ function buildQuestsTab() {
   return sections;
 }
 
-// â”€â”€ Tab 3: Chat FX, Translator, Banners, Timestamps & Fun â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tab 3: Chat FX, Translator, Banners, Timestamps & Fun ────────────────────
 function buildChatTab() {
   const preview = applyFx(fxPreviewInput || "Hello Discord!", settings.chatFxMode);
   return [
@@ -589,19 +542,19 @@ function buildChatTab() {
     {
       type: "select",
       title: "Outgoing Chat FX (Auto-Stylize Messages)",
-      description: "Spoiler Every Word & Spoiler Every Letter are fixed for Discord's parser!",
+      description: "Pick a style to apply automatically when you send messages.",
       value: settings.chatFxMode || "off",
       options: [
         { value: "off", label: "Off (Normal)" },
         { value: "spoiler_word", label: "Spoiler Every Word (||word||)" },
-        { value: "spoiler_char", label: "Spoiler Every Letter (fixed!)" },
+        { value: "spoiler_char", label: "Spoiler Every Letter" },
         { value: "spoiler_full", label: "Full Message Spoiler (||msg||)" },
         { value: "mock", label: "Mocking (mOcKiNg)" },
-        { value: "smallcaps", label: "Small Caps (á´€á´˜á´‡xá´„á´Ê€á´…)" },
-        { value: "vaporwave", label: "Vaporwave (ï½ï½…ï½“ï½”ï½ˆï½…ï½”ï½‰ï½ƒ)" },
-        { value: "upsidedown", label: "Upside Down (uÊopÇpÄ±sdn)" },
+        { value: "smallcaps", label: "Small Caps" },
+        { value: "vaporwave", label: "Vaporwave (Fullwidth)" },
+        { value: "upsidedown", label: "Upside Down" },
         { value: "uwu", label: "UWU-ifier" },
-        { value: "clap", label: "Clap (ðŸ‘)" },
+        { value: "clap", label: "Clap Between Words" },
         { value: "regional", label: "Regional Emoji" },
         { value: "codeblock", label: "Code Block (```)" },
       ],
@@ -667,8 +620,8 @@ function buildChatTab() {
           async onPress() {
             const t = bannerDraft.trim();
             if (!t) return;
-            const bar = "â•".repeat(Math.min(36, t.length + 4));
-            if (await sendToCurrentChannel("```\nâ•”" + bar + "â•—\nâ•‘  " + t + "  â•‘\nâ•š" + bar + "â•\n```")) { bannerDraft = ""; renderPanel(); }
+            const bar = "=".repeat(Math.min(36, t.length + 4));
+            if (await sendToCurrentChannel("```\n+" + bar + "+\n|  " + t + "  |\n+" + bar + "+\n```")) { bannerDraft = ""; renderPanel(); }
           },
         },
         {
@@ -676,7 +629,7 @@ function buildChatTab() {
           async onPress() {
             const t = bannerDraft.trim();
             if (!t) return;
-            if (await sendToCurrentChannel(`# âœ¨ ${t} âœ¨`)) { bannerDraft = ""; renderPanel(); }
+            if (await sendToCurrentChannel(`# ${t}`)) { bannerDraft = ""; renderPanel(); }
           },
         },
       ],
@@ -695,35 +648,30 @@ function buildChatTab() {
       type: "buttons",
       title: "1-Click Fun & Emotes",
       buttons: [
-        { label: "Coinflip", onPress() { sendToCurrentChannel(Math.random() < 0.5 ? "ðŸª™ **Heads!**" : "ðŸª™ **Tails!**"); } },
-        { label: "Roll d100", onPress() { sendToCurrentChannel(`ðŸŽ² Rolled **${Math.floor(Math.random() * 100) + 1}** / 100`); } },
+        { label: "Coinflip", onPress() { sendToCurrentChannel(Math.random() < 0.5 ? "**Heads!**" : "**Tails!**"); } },
+        { label: "Roll d100", onPress() { sendToCurrentChannel(`Rolled **${Math.floor(Math.random() * 100) + 1}** / 100`); } },
         {
           label: "8-Ball",
           onPress() {
             const ans = ["Yes, definitely!", "No chance.", "Ask again later.", "100%!", "Doubtful.", "Absolutely!"];
-            sendToCurrentChannel(`ðŸŽ± **Magic 8-Ball:** ${ans[Math.floor(Math.random() * ans.length)]}`);
+            sendToCurrentChannel(`**Magic 8-Ball:** ${ans[Math.floor(Math.random() * ans.length)]}`);
           },
         },
-        { label: "Shrug", onPress() { sendToCurrentChannel("Â¯\\_(ãƒ„)_/Â¯"); } },
-        { label: "Tableflip", onPress() { sendToCurrentChannel("(â•¯Â°â–¡Â°)â•¯ï¸µ â”»â”â”»"); } },
+        { label: "Shrug", onPress() { sendToCurrentChannel("\u00af\\_(\u30c4)_/\u00af"); } },
+        { label: "Tableflip", onPress() { sendToCurrentChannel("(\u256f\u00b0\u25a1\u00b0)\u256f\ufe35 \u253b\u2501\u253b"); } },
       ],
     },
   ];
 }
 
-// â”€â”€ Tab 4: 1-Click Games Launcher â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tab 4: 1-Click Games Launcher ────────────────────────────────────────────
 function buildGamesTab() {
-  const triggerParty = (cmd) => async () => {
-    const ch = getOpenChannel();
-    if (!ch) { safeToast("Open a text channel or DM first!"); return; }
-    safeToast(`Right-click any channel â†’ "Start Party Game" â†’ ${cmd}, or type /party ${cmd}`);
-  };
   return [
     ...buildTabBar(),
     {
       type: "notice",
       title: "Multiplayer Games (Friends Need NO Plugin!)",
-      text: "â€¢ 1v1 Board Games: Right-click ANY friend â†’ 'Challenge to Game' (Tic-Tac-Toe, 4Ã—4 TTT, Connect-4, Battleship, Othello, Checkers, Nim, Blackjack)\nâ€¢ Group Party Games: Right-click ANY channel â†’ 'Start Party Game' (Wordle, Word Bomb, Unscramble, Word Chain, Emoji Guesser, Roulette, Reaction Duel, Math Blitz, High/Low, Hangman, Trivia)",
+      text: "- 1v1 Board Games: Right-click ANY friend -> 'Challenge to Game' (Tic-Tac-Toe, 4x4 TTT, Connect-4, Battleship, Othello, Checkers, Nim, Blackjack)\n- Group Party Games: Right-click ANY channel -> 'Start Party Game' (Wordle, Word Bomb, Unscramble, Word Chain, Emoji Guesser, Roulette, Reaction Duel, Math Blitz, High/Low, Hangman, Trivia)",
     },
     {
       type: "buttons",
@@ -734,10 +682,10 @@ function buildGamesTab() {
           primary: true,
           onPress() {
             const qs = [
-              "ðŸ§  **Quick Trivia:** Which planet has the most moons? *(Answer: ||Saturn||)*",
-              "ðŸ§  **Quick Trivia:** What is the fastest land animal? *(Answer: ||Cheetah||)*",
-              "ðŸ§  **Quick Trivia:** What year was Minecraft released? *(Answer: ||2009 / 2011||)*",
-              "ðŸ§  **Quick Trivia:** What element has the symbol Au? *(Answer: ||Gold||)*",
+              "**Quick Trivia:** Which planet has the most moons? *(Answer: ||Saturn||)*",
+              "**Quick Trivia:** What is the fastest land animal? *(Answer: ||Cheetah||)*",
+              "**Quick Trivia:** What year was Minecraft released? *(Answer: ||2009 / 2011||)*",
+              "**Quick Trivia:** What element has the symbol Au? *(Answer: ||Gold||)*",
             ];
             sendToCurrentChannel(qs[Math.floor(Math.random() * qs.length)]);
           },
@@ -746,10 +694,10 @@ function buildGamesTab() {
           label: "Would You Rather",
           onPress() {
             const wyr = [
-              "ðŸ¤” **Would You Rather:** Always have 1ms ping forever OR never lose a 50/50 again?",
-              "ðŸ¤” **Would You Rather:** Only play one game for the rest of your life OR never play your favorite game again?",
-              "ðŸ¤” **Would You Rather:** Have unlimited Discord Nitro forever OR unlimited Steam wallet?",
-              "ðŸ¤” **Would You Rather:** Speak every language fluently OR master every musical instrument?",
+              "**Would You Rather:** Always have 1ms ping forever OR never lose a 50/50 again?",
+              "**Would You Rather:** Only play one game for the rest of your life OR never play your favorite game again?",
+              "**Would You Rather:** Have unlimited Discord Nitro forever OR unlimited Steam wallet?",
+              "**Would You Rather:** Speak every language fluently OR master every musical instrument?",
             ];
             sendToCurrentChannel(wyr[Math.floor(Math.random() * wyr.length)]);
           },
@@ -758,10 +706,10 @@ function buildGamesTab() {
           label: "Truth or Dare",
           onPress() {
             const tod = [
-              "ðŸ”¥ **Truth:** What's the most embarrassing thing you've sent in the wrong Discord channel?",
-              "ðŸ”¥ **Truth:** What's a game you pretend to be good at?",
-              "âš¡ **Dare:** Change your Discord status to something weird for 10 minutes!",
-              "âš¡ **Dare:** Send the 5th emoji in your recently used list with zero context!",
+              "**Truth:** What's the most embarrassing thing you've sent in the wrong Discord channel?",
+              "**Truth:** What's a game you pretend to be good at?",
+              "**Dare:** Change your Discord status to something weird for 10 minutes!",
+              "**Dare:** Send the 5th emoji in your recently used list with zero context!",
             ];
             sendToCurrentChannel(tod[Math.floor(Math.random() * tod.length)]);
           },
@@ -772,16 +720,16 @@ function buildGamesTab() {
       type: "buttons",
       title: "Copy Slash Shortcut (Optional)",
       buttons: [
-        { label: "/party wordle", onPress() { phoenix.ui.copy("/party wordle"); triggerParty("wordle")(); } },
-        { label: "/party wordbomb", onPress() { phoenix.ui.copy("/party wordbomb"); triggerParty("wordbomb")(); } },
-        { label: "/party duel", onPress() { phoenix.ui.copy("/party duel"); triggerParty("duel")(); } },
-        { label: "/party roulette", onPress() { phoenix.ui.copy("/party roulette"); triggerParty("roulette")(); } },
+        { label: "/party wordle", onPress() { phoenix.ui.copy("/party wordle"); safeToast("Copied /party wordle"); } },
+        { label: "/party wordbomb", onPress() { phoenix.ui.copy("/party wordbomb"); safeToast("Copied /party wordbomb"); } },
+        { label: "/party duel", onPress() { phoenix.ui.copy("/party duel"); safeToast("Copied /party duel"); } },
+        { label: "/party roulette", onPress() { phoenix.ui.copy("/party roulette"); safeToast("Copied /party roulette"); } },
       ],
     },
   ];
 }
 
-// â”€â”€ Tab 5: Notes & Macros â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tab 5: Notes & Macros ────────────────────────────────────────────────────
 function buildNotesTab() {
   const sections = [
     ...buildTabBar(),
@@ -845,15 +793,15 @@ function buildNotesTab() {
   return sections;
 }
 
-// â”€â”€ Tab 6: Voice, Stats & Focus Timer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tab 6: Voice, Stats & Focus Timer ────────────────────────────────────────
 function buildStatsTab() {
   const avg = stats.sent ? (stats.words / stats.sent).toFixed(1) : "0";
-  const callLines = calls.slice(0, 5).map((c) => `â€¢ ${new Date(c.startedAt).toLocaleTimeString()} â€” ${fmtDuration(c.durationMs)}`);
+  const callLines = calls.slice(0, 5).map((c) => `- ${new Date(c.startedAt).toLocaleTimeString()} (${fmtDuration(c.durationMs)})`);
   return [
     ...buildTabBar(),
     {
       type: "notice",
-      title: `â± ${timerName} Timer â€” ${fmtClock(timerSec)} ${timerRunning ? "(RUNNING)" : "(PAUSED)"}`,
+      title: `${timerName} Timer - ${fmtClock(timerSec)} ${timerRunning ? "(RUNNING)" : "(PAUSED)"}`,
       text: `Loop: ${timerLoop ? "ON" : "OFF"}`,
     },
     {
@@ -869,7 +817,7 @@ function buildStatsTab() {
     {
       type: "text",
       title: "Message Analytics",
-      text: `Session: ${sessionSent} sent â€¢ ${sessionReceived} recv â€¢ ${sessionWords} words\nLifetime: ${stats.sent} sent â€¢ ${stats.received} recv â€¢ ${stats.words} words (avg ${avg}/msg)`,
+      text: `Session: ${sessionSent} sent | ${sessionReceived} recv | ${sessionWords} words\nLifetime: ${stats.sent} sent | ${stats.received} recv | ${stats.words} words (avg ${avg}/msg)`,
     },
     {
       type: "text",
@@ -879,7 +827,7 @@ function buildStatsTab() {
   ];
 }
 
-// â”€â”€ Tab 7: Power Tools â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tab 7: Power Tools ───────────────────────────────────────────────────────
 async function purgeMyMessages(count) {
   const ch = getOpenChannel();
   if (!ch) { safeToast("Open a channel first!"); return; }
@@ -993,7 +941,7 @@ function buildToolsTab() {
   ];
 }
 
-// â”€â”€ Tab 8: Settings & Tweaks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Tab 8: Settings ──────────────────────────────────────────────────────────
 function buildOptionsTab() {
   return [
     ...buildTabBar(),
@@ -1002,8 +950,7 @@ function buildOptionsTab() {
       title: "Open Apexcord Hub From Anywhere",
       text: "Click the Star icon in the bottom-left Account Bar (next to Mute/Deafen) from Home, Friends, DMs, or any Server!",
     },
-    { type: "switch", title: "Silent Typing (204)", value: Boolean(settings.silentTyping), onToggle(on) { settings.silentTyping = on; renderPanel(); } },
-    { type: "switch", title: "StreamProof Privacy Mode", value: Boolean(settings.privacyMode), onToggle(on) { settings.privacyMode = on; applyPrivacyMode(on); if (!on) renderPanel(); } },
+    { type: "switch", title: "Silent Typing", value: Boolean(settings.silentTyping), onToggle(on) { settings.silentTyping = on; renderPanel(); } },
     { type: "switch", title: "Auto-Enroll Quests", value: Boolean(settings.autoEnrollQuests), onToggle(on) { settings.autoEnrollQuests = on; renderPanel(); } },
     { type: "switch", title: "Auto-Claim Quests", value: Boolean(settings.autoClaimQuests), onToggle(on) { settings.autoClaimQuests = on; renderPanel(); } },
     { type: "switch", title: "Safe 1x Quest Pacing", value: Boolean(settings.safeQuestPacing), onToggle(on) { settings.safeQuestPacing = on; renderPanel(); } },
@@ -1023,10 +970,6 @@ function buildSections() {
 
 function toggleHub() {
   if (panel) { panel.close(); panel = null; return; }
-  if (settings.privacyMode) {
-    settings.privacyMode = false;
-    applyPrivacyMode(false);
-  }
   renderPanel();
 }
 
@@ -1039,46 +982,33 @@ function renderPanel() {
     const badge = questRunning
       ? { type: "badge", text: "Auto-Quest ON", color: 0x22c55e }
       : timerRunning
-      ? { type: "badge", text: `â± ${fmtClock(timerSec)}`, color: 0x38bdf8 }
+      ? { type: "badge", text: fmtClock(timerSec), color: 0x38bdf8 }
       : orbsBalance !== null
       ? { type: "badge", text: `${orbsBalance} Orbs`, color: 0xc084fc }
-      : { type: "badge", text: "PRO v5", color: 0x38bdf8 };
+      : { type: "badge", text: "PRO v5.1", color: 0x38bdf8 };
     panel.setHeader([badge]);
   }
 }
 
-// â”€â”€ Global Launchers (Works on Home, Friends, DMs, AND Servers!) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Global Launchers (Works on Home, Friends, DMs, AND Servers!) ─────────────
 if (phoenix.ui) {
-  // 1. Bottom-left account bar star button (always visible on Home, Friends, DMs, Servers!)
   if (typeof phoenix.ui.addAccountButton === "function") {
     try {
-      acctHubBtn = phoenix.ui.addAccountButton({
+      phoenix.ui.addAccountButton({
         label: "Apexcord Hub",
         icon: ICON_HUB_SVG,
-        tint: settings.privacyMode ? 0xfff43f5e : undefined,
         onPress: toggleHub,
       });
     } catch {}
   }
-  // 2. Top-right channel header button
   if (typeof phoenix.ui.addHeaderButton === "function") {
     phoenix.ui.addHeaderButton({ label: "Apexcord Hub", icon: "res://ic_mana_panel_open", onPress: toggleHub });
   }
 }
 
 phoenix.onUnload(() => {
-  clearRemovers(privacyRemovers);
   if (panel) { panel.close(); panel = null; }
 });
 
 phoenix.commands.register({ name: "hub", description: "Open Apexcord Hub", execute() { toggleHub(); } });
 phoenix.commands.register({ name: "autoquest", description: "Open Auto-Quest & Orbs", execute() { activeTab = "quests"; renderPanel(); fetchQuests(); } });
-phoenix.commands.register({
-  name: "privacy",
-  description: "Toggle StreamProof Privacy Mode",
-  execute(_a, ctx) {
-    settings.privacyMode = !settings.privacyMode;
-    applyPrivacyMode(Boolean(settings.privacyMode));
-    ctx.reply(`StreamProof Privacy Mode: **${settings.privacyMode ? "ON" : "OFF"}**`);
-  },
-});
