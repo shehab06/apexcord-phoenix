@@ -1,7 +1,7 @@
 // @description Multiplayer 1v1 Board & Card Games — /play ttt, ttt4, c4, battleship, checkers, othello, nim, rps, blackjack, stop (friends need NO plugin!)
-// @version 3.0.0
+// @version 3.1.0
 // @author Sh3hab
-// @permissions gateway discord-write
+// @permissions gateway discord-read discord-write
 
 const NUM = ["1️⃣","2️⃣","3️⃣","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣"];
 const COLS_L = ["A","B","C","D","E","F","G","H"];
@@ -406,6 +406,83 @@ if (phoenix.gateway) {
   }
 }
 
+async function ensureMe(ctx) {
+  let me = (ctx && ctx.currentUserId) || currentUserId || (phoenix.here && phoenix.here().userId);
+  if (me) { currentUserId = me; return me; }
+  try {
+    const r = await phoenix.discord.get("/users/@me");
+    if (r.ok) {
+      const u = r.json();
+      if (u && u.id) { currentUserId = u.id; return u.id; }
+    }
+  } catch {}
+  return null;
+}
+
+async function startPlayGame(sub, ch, me, opp, opts, notify) {
+  const say = (msg) => { if (notify) notify(msg); else phoenix.ui.toast(msg, { kind: "info" }); };
+  if (!ch || !me) { say("Open a channel first."); return; }
+  if (sub === "stop") { say(games.delete(ch) ? "Game stopped." : "No active game."); return; }
+
+  if (sub === "ttt") {
+    const g = { type: "ttt", p1: me, p2: opp, turn: "X", board: Array(9).fill(""), msgId: null };
+    const s = await postMsg(ch, renderTtt(g, `Turn: <@${me}> (❌) — type \`1-9\``));
+    if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
+    return;
+  }
+  if (sub === "ttt4") {
+    const g = { type: "ttt4", p1: me, p2: opp, turn: "X", board: Array(16).fill(""), msgId: null };
+    const s = await postMsg(ch, renderTtt4(g, `Turn: <@${me}> (❌) — type coords like \`A1\``));
+    if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
+    return;
+  }
+  if (sub === "c4") {
+    const g = { type: "c4", p1: me, p2: opp, turn: "R", grid: Array.from({ length: 6 }, () => Array(7).fill("")), msgId: null };
+    const s = await postMsg(ch, renderC4(g, `Turn: <@${me}> (🔴) — type \`1-7\``));
+    if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
+    return;
+  }
+  if (sub === "battleship") {
+    const g = { type: "battleship", p1: me, p2: opp, turn: 1, s1: 0, s2: 0, ships: makeShips(), shots: new Set(), msgId: null };
+    const s = await postMsg(ch, renderBattleship(g, `Turn: <@${me}> — fire coords like \`B4\``));
+    if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
+    return;
+  }
+  if (sub === "othello") {
+    const grid = Array.from({ length: 6 }, () => Array(6).fill(""));
+    grid[2][2] = "W"; grid[3][3] = "W"; grid[2][3] = "B"; grid[3][2] = "B";
+    const g = { type: "othello", p1: me, p2: opp, turn: "B", grid, msgId: null };
+    const s = await postMsg(ch, renderOthello(g, `Turn: <@${me}> (⚫) — type coords like \`C2\``));
+    if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
+    return;
+  }
+  if (sub === "checkers") {
+    const g = { type: "checkers", p1: me, p2: opp, turn: "b", grid: makeCheckers(), msgId: null };
+    const s = await postMsg(ch, renderCheckers(g, `Turn: <@${me}> (🔵) — move like \`E2 D3\``));
+    if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
+    return;
+  }
+  if (sub === "nim") {
+    const g = { type: "nim", p1: me, p2: opp, turn: 1, piles: [3, 5, 7], msgId: null };
+    const s = await postMsg(ch, renderNim(g, `Turn: <@${me}> — type \`row count\` (1-3, e.g. \`3 2\`)`));
+    if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
+    return;
+  }
+  if (sub === "rps") {
+    const myMove = String((opts && opts.move) || "rock").toLowerCase();
+    const g = { type: "rps", host: me, opponent: opp, myMove, msgId: null };
+    const s = await postMsg(ch, `🪨📄✂️ **RPS Duel:** <@${me}> locked in a secret move vs <@${opp}>!\n<@${opp}>, type \`rock\`, \`paper\`, or \`scissors\`!`);
+    if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
+    return;
+  }
+  if (sub === "blackjack") {
+    const player = opp || me;
+    const g = { type: "blackjack", player, hand: [drawCard(), drawCard()], dealer: [drawCard(), drawCard()], msgId: null };
+    const s = await postMsg(ch, `🃏 **Blackjack (<@${player}>)**\nYour Hand: ${fmtHand(g.hand)} (**${handVal(g.hand)}**)\nDealer Shows: ${g.dealer[0].r}${g.dealer[0].s} 🂠\nType \`hit\` or \`stand\`!`);
+    if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
+  }
+}
+
 phoenix.commands.register({
   name: "play",
   description: "Play multiplayer 1v1 board & card games WITH friends in chat",
@@ -430,77 +507,35 @@ phoenix.commands.register({
   ],
   async execute(_args, ctx) {
     const ch = ctx.channelId || (phoenix.here && phoenix.here().channelId);
-    const me = ctx.currentUserId || currentUserId || (phoenix.here && phoenix.here().userId);
-    if (!ch || !me) { ctx.reply("Open a channel first."); return; }
+    const me = await ensureMe(ctx);
     const sub = (ctx.subcommand && ctx.subcommand[0]) || "ttt";
     const opts = ctx.options || {};
-
-    if (sub === "stop") { ctx.reply(games.delete(ch) ? "Game stopped." : "No active game."); return; }
-
-    if (sub === "ttt") {
-      const opp = String(opts.opponent || "");
-      const g = { type: "ttt", p1: me, p2: opp, turn: "X", board: Array(9).fill(""), msgId: null };
-      const s = await postMsg(ch, renderTtt(g, `Turn: <@${me}> (❌) — type \`1-9\``));
-      if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
-      return;
-    }
-    if (sub === "ttt4") {
-      const opp = String(opts.opponent || "");
-      const g = { type: "ttt4", p1: me, p2: opp, turn: "X", board: Array(16).fill(""), msgId: null };
-      const s = await postMsg(ch, renderTtt4(g, `Turn: <@${me}> (❌) — type coords like \`A1\``));
-      if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
-      return;
-    }
-    if (sub === "c4") {
-      const opp = String(opts.opponent || "");
-      const g = { type: "c4", p1: me, p2: opp, turn: "R", grid: Array.from({ length: 6 }, () => Array(7).fill("")), msgId: null };
-      const s = await postMsg(ch, renderC4(g, `Turn: <@${me}> (🔴) — type \`1-7\``));
-      if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
-      return;
-    }
-    if (sub === "battleship") {
-      const opp = String(opts.opponent || "");
-      const g = { type: "battleship", p1: me, p2: opp, turn: 1, s1: 0, s2: 0, ships: makeShips(), shots: new Set(), msgId: null };
-      const s = await postMsg(ch, renderBattleship(g, `Turn: <@${me}> — fire coords like \`B4\``));
-      if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
-      return;
-    }
-    if (sub === "othello") {
-      const opp = String(opts.opponent || "");
-      const grid = Array.from({ length: 6 }, () => Array(6).fill(""));
-      grid[2][2] = "W"; grid[3][3] = "W"; grid[2][3] = "B"; grid[3][2] = "B";
-      const g = { type: "othello", p1: me, p2: opp, turn: "B", grid, msgId: null };
-      const s = await postMsg(ch, renderOthello(g, `Turn: <@${me}> (⚫) — type coords like \`C2\``));
-      if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
-      return;
-    }
-    if (sub === "checkers") {
-      const opp = String(opts.opponent || "");
-      const g = { type: "checkers", p1: me, p2: opp, turn: "b", grid: makeCheckers(), msgId: null };
-      const s = await postMsg(ch, renderCheckers(g, `Turn: <@${me}> (🔵) — move like \`E2 D3\``));
-      if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
-      return;
-    }
-    if (sub === "nim") {
-      const opp = String(opts.opponent || "");
-      const g = { type: "nim", p1: me, p2: opp, turn: 1, piles: [3, 5, 7], msgId: null };
-      const s = await postMsg(ch, renderNim(g, `Turn: <@${me}> — type \`row count\` (1-3, e.g. \`3 2\`)`));
-      if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
-      return;
-    }
-    if (sub === "rps") {
-      const opp = String(opts.opponent || "");
-      const myMove = String(opts.move || "rock").toLowerCase();
-      const g = { type: "rps", host: me, opponent: opp, myMove, msgId: null };
-      const s = await postMsg(ch, `🪨📄✂️ **RPS Duel:** <@${me}> locked in a secret move vs <@${opp}>!\n<@${opp}>, type \`rock\`, \`paper\`, or \`scissors\`!`);
-      if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
-      return;
-    }
-    if (sub === "blackjack") {
-      const player = (opts.player && String(opts.player)) || me;
-      const g = { type: "blackjack", player, hand: [drawCard(), drawCard()], dealer: [drawCard(), drawCard()], msgId: null };
-      const s = await postMsg(ch, `🃏 **Blackjack (<@${player}>)**\nYour Hand: ${fmtHand(g.hand)} (**${handVal(g.hand)}**)\nDealer Shows: ${g.dealer[0].r}${g.dealer[0].s} 🂠\nType \`hit\` or \`stand\`!`);
-      if (s && s.id) { g.msgId = s.id; games.set(ch, g); }
-    }
+    const opp = String(opts.opponent || opts.player || "");
+    await startPlayGame(sub, ch, me, opp, opts, (m) => ctx.reply(m));
   },
 });
+
+if (phoenix.ui && phoenix.ui.addMenuAction) {
+  const challenge = (sub) => async (ctx) => {
+    const ch = (ctx && ctx.channelId) || (phoenix.here && phoenix.here().channelId);
+    const me = await ensureMe(ctx);
+    const opp = String((ctx && (ctx.userId || ctx.id)) || "");
+    if (!opp) { phoenix.ui.toast("Could not detect target user.", { kind: "warning" }); return; }
+    await startPlayGame(sub, ch, me, opp, {});
+  };
+  phoenix.ui.addMenuAction({
+    target: "user",
+    label: "Challenge to Game",
+    icon: "game",
+    children: [
+      { label: "Tic-Tac-Toe (3×3)", onPress: challenge("ttt") },
+      { label: "4×4 Tic-Tac-Toe", onPress: challenge("ttt4") },
+      { label: "Connect-4", onPress: challenge("c4") },
+      { label: "Battleship (5×5)", onPress: challenge("battleship") },
+      { label: "Othello / Reversi", onPress: challenge("othello") },
+      { label: "Checkers (6×6)", onPress: challenge("checkers") },
+      { label: "Nim (Matchsticks)", onPress: challenge("nim") },
+      { label: "Blackjack Table", onPress: challenge("blackjack") },
+    ],
+  });
+}

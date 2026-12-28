@@ -1,7 +1,7 @@
 // @description Multiplayer Party & Word Games — /party wordle, wordbomb, unscramble, wordchain, emojiguess, roulette, duel, math, highlow, hangman, trivia, stop (friends need NO plugin!)
-// @version 1.0.0
+// @version 1.1.0
 // @author Sh3hab
-// @permissions gateway discord-write
+// @permissions gateway discord-read discord-write
 
 const WORDLE_WORDS = ["FLAME","CYBER","GHOST","BLAZE","STORM","PIXEL","LASER","DRIFT","VENOM","SPARK","CROWN","NEXUS","TITAN","FROST","PULSE"];
 const SCRAMBLE_WORDS = ["PHOENIX","DISCORD","GALAXY","KEYBOARD","DIAMOND","QUANTUM","GRAVITY","SHADOW","VOLCANO","ECLIPSE","NEBULA","CONTROLLER"];
@@ -317,6 +317,107 @@ if (phoenix.gateway) {
   }
 }
 
+async function ensureMe(ctx) {
+  let me = (ctx && ctx.currentUserId) || currentUserId || (phoenix.here && phoenix.here().userId);
+  if (me) { currentUserId = me; return me; }
+  try {
+    const r = await phoenix.discord.get("/users/@me");
+    if (r.ok) {
+      const u = r.json();
+      if (u && u.id) { currentUserId = u.id; return u.id; }
+    }
+  } catch {}
+  return null;
+}
+
+async function startPartyGame(sub, ch, me, opts, notify) {
+  const say = (msg) => { if (notify) notify(msg); else phoenix.ui.toast(msg, { kind: "info" }); };
+  if (!ch || !me) { say("Open a channel first."); return; }
+  if (sub === "stop") { say(active.delete(ch) ? "Party game stopped." : "No active party game."); return; }
+
+  if (sub === "wordle") {
+    const custom = String((opts && opts.word) || "").toUpperCase().replace(/[^A-Z]/g, "");
+    const word = custom.length === 5 ? custom : WORDLE_WORDS[Math.floor(Math.random() * WORDLE_WORDS.length)];
+    const g = { type: "wordle", host: me, custom: custom.length === 5, word, rows: [], msgId: null };
+    const s = await postMsg(ch, `🟩🟨⬛ **Multiplayer Wordle** (0/6)\nType any **5-letter word** in chat to guess!`);
+    if (s && s.id) { g.msgId = s.id; active.set(ch, g); }
+    return;
+  }
+  if (sub === "wordbomb") {
+    const prompt = BOMB_PROMPTS[Math.floor(Math.random() * BOMB_PROMPTS.length)];
+    active.set(ch, { type: "wordbomb", prompt, used: new Set(), scores: {}, round: 1, maxRounds: 5 });
+    await postMsg(ch, `💣 **Word Bomb Started! (Round 1/5)**\nFirst person to type an unused word containing **\`${prompt}\`** scores!`);
+    return;
+  }
+  if (sub === "unscramble") {
+    const word = SCRAMBLE_WORDS[Math.floor(Math.random() * SCRAMBLE_WORDS.length)];
+    active.set(ch, { type: "unscramble", word, scores: {}, round: 1, maxRounds: 5 });
+    await postMsg(ch, `🔀 **Unscramble Race! (Round 1/5)**\nUnscramble: **\`${scramble(word).split("").join(" ")}\`**`);
+    return;
+  }
+  if (sub === "wordchain") {
+    const startLetter = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[Math.floor(Math.random() * 26)].toLowerCase();
+    const g = { type: "wordchain", nextLetter: startLetter, lastPlayer: null, used: new Set(), streak: 0, msgId: null };
+    const s = await postMsg(ch, `🔗 **Word Chain Started!**\nType any word starting with **\`${startLetter.toUpperCase()}\`**!`);
+    if (s && s.id) { g.msgId = s.id; active.set(ch, g); }
+    return;
+  }
+  if (sub === "emojiguess") {
+    const puzzle = EMOJI_PUZZLES[Math.floor(Math.random() * EMOJI_PUZZLES.length)];
+    active.set(ch, { type: "emojiguess", puzzle });
+    await postMsg(ch, `🎬 **Emoji Guesser!**\nClue: ${puzzle.clue}\n*First person to guess the movie/game in chat wins!*`);
+    return;
+  }
+  if (sub === "roulette") {
+    const g = { type: "roulette", phase: "lobby", host: me, players: [me], msgId: null };
+    const s = await postMsg(ch, `🔫 **Russian Roulette Lobby**\nPlayers (1): <@${me}>\nType \`join\` to enter — <@${me}> types \`start\` when ready!`);
+    if (s && s.id) { g.msgId = s.id; active.set(ch, g); }
+    return;
+  }
+  if (sub === "duel") {
+    const g = { type: "duel", ready: false, drawTs: 0, msgId: null };
+    const s = await postMsg(ch, `🤠 **Fastest Finger Reaction Duel!**\nGet ready... **WAIT FOR IT...** *(don't shoot early!)*`);
+    if (s && s.id) {
+      g.msgId = s.id;
+      active.set(ch, g);
+      const delay = 2000 + Math.floor(Math.random() * 3500);
+      await phoenix.sleep(delay);
+      if (active.get(ch) === g) {
+        g.ready = true;
+        g.drawTs = Date.now();
+        await editMsg(ch, g.msgId, `🔫 **DRAW!! TYPE \`BANG\` NOW!!**`);
+      }
+    }
+    return;
+  }
+  if (sub === "math") {
+    const q = makeMathQ();
+    active.set(ch, { type: "math", q, scores: {}, round: 1, maxRounds: 5 });
+    await postMsg(ch, `🧮 **Math Blitz Race! (Round 1/5)**\nWhat is **\`${q.q}\`**?`);
+    return;
+  }
+  if (sub === "highlow") {
+    const card = randCard();
+    const g = { type: "highlow", card, streak: 0, msgId: null };
+    const s = await postMsg(ch, `🃏 **Higher or Lower** (Streak: **0**)\nCurrent card: **${card.r}${card.s}**\nType \`higher\` (\`h\`) or \`lower\` (\`l\`)!`);
+    if (s && s.id) { g.msgId = s.id; active.set(ch, g); }
+    return;
+  }
+  if (sub === "hangman") {
+    const custom = String((opts && opts.word) || "").toUpperCase().replace(/[^A-Z ]/g, "").trim();
+    const word = custom.length >= 2 ? custom : SCRAMBLE_WORDS[Math.floor(Math.random() * SCRAMBLE_WORDS.length)];
+    const g = { type: "hangman", host: me, word, guessed: new Set(), wrong: 0, msgId: null };
+    const s = await postMsg(ch, renderHangman(g, "Type any letter `A-Z` or the full word in chat!"));
+    if (s && s.id) { g.msgId = s.id; active.set(ch, g); }
+    return;
+  }
+  if (sub === "trivia") {
+    const item = TRIVIA[Math.floor(Math.random() * TRIVIA.length)];
+    active.set(ch, { type: "trivia", answers: item.a, displayAnswer: item.a[0].toUpperCase() });
+    await postMsg(ch, `🧠 **Multiplayer Trivia Race!**\n**Question:** ${item.q}\n*First person to type the right answer wins!*`);
+  }
+}
+
 phoenix.commands.register({
   name: "party",
   description: "Host multiplayer Word, Brain & Party Games in chat (friends need no plugin!)",
@@ -330,99 +431,42 @@ phoenix.commands.register({
     { name: "duel", description: "Fastest Finger Reaction Duel (measures ms!)" },
     { name: "math", description: "5-round rapid Math Blitz race" },
     { name: "highlow", description: "Higher or Lower group card streak" },
-    { name: "hangman", description: "Multiplayer Hangman", options: [{ name: "word", description: "Secret word for friends to guess", type: "text", required: true }] },
+    { name: "hangman", description: "Multiplayer Hangman", options: [{ name: "word", description: "Secret word for friends to guess", type: "text", required: false }] },
     { name: "trivia", description: "Multiplayer Trivia race" },
     { name: "stop", description: "Stop the active /party game in this channel" },
   ],
   async execute(_args, ctx) {
     const ch = ctx.channelId || (phoenix.here && phoenix.here().channelId);
-    const me = ctx.currentUserId || currentUserId || (phoenix.here && phoenix.here().userId);
-    if (!ch || !me) { ctx.reply("Open a channel first."); return; }
+    const me = await ensureMe(ctx);
     const sub = (ctx.subcommand && ctx.subcommand[0]) || "wordle";
     const opts = ctx.options || {};
-
-    if (sub === "stop") { ctx.reply(active.delete(ch) ? "Party game stopped." : "No active party game."); return; }
-
-    if (sub === "wordle") {
-      const custom = String(opts.word || "").toUpperCase().replace(/[^A-Z]/g, "");
-      const word = custom.length === 5 ? custom : WORDLE_WORDS[Math.floor(Math.random() * WORDLE_WORDS.length)];
-      const g = { type: "wordle", host: me, custom: custom.length === 5, word, rows: [], msgId: null };
-      const s = await postMsg(ch, `🟩🟨⬛ **Multiplayer Wordle** (0/6)\nType any **5-letter word** in chat to guess!`);
-      if (s && s.id) { g.msgId = s.id; active.set(ch, g); }
-      return;
-    }
-    if (sub === "wordbomb") {
-      const prompt = BOMB_PROMPTS[Math.floor(Math.random() * BOMB_PROMPTS.length)];
-      active.set(ch, { type: "wordbomb", prompt, used: new Set(), scores: {}, round: 1, maxRounds: 5 });
-      await postMsg(ch, `💣 **Word Bomb Started! (Round 1/5)**\nFirst person to type an unused word containing **\`${prompt}\`** scores!`);
-      return;
-    }
-    if (sub === "unscramble") {
-      const word = SCRAMBLE_WORDS[Math.floor(Math.random() * SCRAMBLE_WORDS.length)];
-      active.set(ch, { type: "unscramble", word, scores: {}, round: 1, maxRounds: 5 });
-      await postMsg(ch, `🔀 **Unscramble Race! (Round 1/5)**\nUnscramble: **\`${scramble(word).split("").join(" ")}\`**`);
-      return;
-    }
-    if (sub === "wordchain") {
-      const startLetter = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[Math.floor(Math.random() * 26)].toLowerCase();
-      const g = { type: "wordchain", nextLetter: startLetter, lastPlayer: null, used: new Set(), streak: 0, msgId: null };
-      const s = await postMsg(ch, `🔗 **Word Chain Started!**\nType any word starting with **\`${startLetter.toUpperCase()}\`**!`);
-      if (s && s.id) { g.msgId = s.id; active.set(ch, g); }
-      return;
-    }
-    if (sub === "emojiguess") {
-      const puzzle = EMOJI_PUZZLES[Math.floor(Math.random() * EMOJI_PUZZLES.length)];
-      active.set(ch, { type: "emojiguess", puzzle });
-      await postMsg(ch, `🎬 **Emoji Guesser!**\nClue: ${puzzle.clue}\n*First person to guess the movie/game in chat wins!*`);
-      return;
-    }
-    if (sub === "roulette") {
-      const g = { type: "roulette", phase: "lobby", host: me, players: [me], msgId: null };
-      const s = await postMsg(ch, `🔫 **Russian Roulette Lobby**\nPlayers (1): <@${me}>\nType \`join\` to enter — <@${me}> types \`start\` when ready!`);
-      if (s && s.id) { g.msgId = s.id; active.set(ch, g); }
-      return;
-    }
-    if (sub === "duel") {
-      const g = { type: "duel", ready: false, drawTs: 0, msgId: null };
-      const s = await postMsg(ch, `🤠 **Fastest Finger Reaction Duel!**\nGet ready... **WAIT FOR IT...** *(don't shoot early!)*`);
-      if (s && s.id) {
-        g.msgId = s.id;
-        active.set(ch, g);
-        const delay = 2000 + Math.floor(Math.random() * 3500);
-        await phoenix.sleep(delay);
-        if (active.get(ch) === g) {
-          g.ready = true;
-          g.drawTs = Date.now();
-          await editMsg(ch, g.msgId, `🔫 **DRAW!! TYPE \`BANG\` NOW!!**`);
-        }
-      }
-      return;
-    }
-    if (sub === "math") {
-      const q = makeMathQ();
-      active.set(ch, { type: "math", q, scores: {}, round: 1, maxRounds: 5 });
-      await postMsg(ch, `🧮 **Math Blitz Race! (Round 1/5)**\nWhat is **\`${q.q}\`**?`);
-      return;
-    }
-    if (sub === "highlow") {
-      const card = randCard();
-      const g = { type: "highlow", card, streak: 0, msgId: null };
-      const s = await postMsg(ch, `🃏 **Higher or Lower** (Streak: **0**)\nCurrent card: **${card.r}${card.s}**\nType \`higher\` (\`h\`) or \`lower\` (\`l\`)!`);
-      if (s && s.id) { g.msgId = s.id; active.set(ch, g); }
-      return;
-    }
-    if (sub === "hangman") {
-      const word = String(opts.word || "").toUpperCase().replace(/[^A-Z ]/g, "").trim();
-      if (word.length < 2) { ctx.reply("Enter a word with at least 2 letters."); return; }
-      const g = { type: "hangman", host: me, word, guessed: new Set(), wrong: 0, msgId: null };
-      const s = await postMsg(ch, renderHangman(g, "Type any letter `A-Z` or the full word in chat!"));
-      if (s && s.id) { g.msgId = s.id; active.set(ch, g); }
-      return;
-    }
-    if (sub === "trivia") {
-      const item = TRIVIA[Math.floor(Math.random() * TRIVIA.length)];
-      active.set(ch, { type: "trivia", answers: item.a, displayAnswer: item.a[0].toUpperCase() });
-      await postMsg(ch, `🧠 **Multiplayer Trivia Race!**\n**Question:** ${item.q}\n*First person to type the right answer wins!*`);
-    }
+    await startPartyGame(sub, ch, me, opts, (m) => ctx.reply(m));
   },
 });
+
+if (phoenix.ui && phoenix.ui.addMenuAction) {
+  const launch = (sub) => async (ctx) => {
+    const ch = (ctx && (ctx.channelId || ctx.id)) || (phoenix.here && phoenix.here().channelId);
+    const me = await ensureMe(ctx);
+    await startPartyGame(sub, ch, me, {});
+  };
+  phoenix.ui.addMenuAction({
+    target: "channel",
+    label: "Start Party Game",
+    icon: "game",
+    children: [
+      { label: "Wordle", onPress: launch("wordle") },
+      { label: "Word Bomb (5 Rounds)", onPress: launch("wordbomb") },
+      { label: "Unscramble Race", onPress: launch("unscramble") },
+      { label: "Word Chain", onPress: launch("wordchain") },
+      { label: "Emoji Guesser", onPress: launch("emojiguess") },
+      { label: "Russian Roulette", onPress: launch("roulette") },
+      { label: "Reaction Duel (ms)", onPress: launch("duel") },
+      { label: "Math Blitz", onPress: launch("math") },
+      { label: "Higher or Lower", onPress: launch("highlow") },
+      { label: "Hangman (Random Word)", onPress: launch("hangman") },
+      { label: "Trivia Race", onPress: launch("trivia") },
+      { label: "Stop Active Game", onPress: launch("stop") },
+    ],
+  });
+}

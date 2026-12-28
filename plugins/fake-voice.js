@@ -1,5 +1,5 @@
-// @description 1-Click In-VC Fake Mute & Fake Deafen using phoenix.discord.voice() + gateway op 4 interception
-// @version 5.0.0
+// @description Reliable 1-Click Fake Mute & Fake Deafen for Desktop Phoenix — works before joining VC AND live mid-VC
+// @version 6.0.0
 // @author Sh3hab
 // @platform desktop
 // @permissions gateway gateway-send discord-write
@@ -11,14 +11,14 @@ const settings = phoenix.settings.define({
   fakeMute: {
     type: "switch",
     title: "Fake Mute",
-    description: "1-click Fake Mute (works both before joining and while already in VC).",
+    description: "Appear muted to everyone while keeping your mic live locally.",
     default: false,
     onChange() { syncButtons(); },
   },
   fakeDeafen: {
     type: "switch",
     title: "Fake Deafen",
-    description: "1-click Fake Deafen (works both before joining and while already in VC).",
+    description: "Appear deafened (and muted) to everyone while still hearing & talking locally.",
     default: false,
     onChange() { syncButtons(); },
   },
@@ -26,11 +26,10 @@ const settings = phoenix.settings.define({
 
 let muteBtn = null;
 let deafenBtn = null;
-let currentUserId = null;
 let lastChannelId = null;
 let serverMute = false;
 let serverDeaf = false;
-let syncingNow = false;
+let pulseStage = 0; // 0 = idle, 1 = sending desired server state, 2 = restoring local audio (DROP op 4)
 
 function syncButtons() {
   if (muteBtn && muteBtn.update) {
@@ -47,47 +46,29 @@ function syncButtons() {
   }
 }
 
-// Automatically pulse Discord's native voice toggle when already in VC so the server updates immediately
-// while our op 4 hook keeps local audio live!
-async function applyMidVcChange(action) {
-  if (!lastChannelId || syncingNow) return;
+async function pulseVoice(action, turningOn) {
   if (!phoenix.discord || typeof phoenix.discord.voice !== "function") return;
-  syncingNow = true;
   try {
-    await phoenix.discord.voice(action);
-    await phoenix.sleep(180);
-    await phoenix.discord.voice(action);
-  } catch (err) {
-    phoenix.ui.toast(`Toggle ${action === "toggleDeafen" ? "Deafen" : "Mute"} twice in VC to apply`);
+    if (turningOn) {
+      // Stage 1: toggle once -> op 4 rewritten to desired fake state & sent to server
+      pulseStage = 1;
+      await phoenix.discord.voice(action);
+      await phoenix.sleep(400);
+      // Stage 2: toggle back -> restores local audio, op 4 is DROPPED so server keeps fake state!
+      pulseStage = 2;
+      await phoenix.discord.voice(action);
+      await phoenix.sleep(350);
+    } else {
+      // Turning OFF: pulse once so server immediately receives real unmuted/undeafened state
+      pulseStage = 0;
+      await phoenix.discord.voice(action);
+      await phoenix.sleep(350);
+      await phoenix.discord.voice(action);
+    }
+  } catch {
+    // Not currently in a voice channel — state will apply automatically on join!
   } finally {
-    syncingNow = false;
-  }
-}
-
-if (phoenix.gateway) {
-  if (phoenix.gateway.ready) {
-    phoenix.on(phoenix.gateway.ready, (p) => {
-      if (p && p.user && p.user.id) currentUserId = p.user.id;
-    });
-  }
-  if (phoenix.gateway.voiceStateUpdate) {
-    phoenix.on(phoenix.gateway.voiceStateUpdate, (ev) => {
-      if (!ev || !ev.user_id) return;
-      if (!currentUserId) {
-        const here = phoenix.here && phoenix.here();
-        if (here && here.userId) currentUserId = here.userId;
-      }
-      if (!currentUserId || ev.user_id !== currentUserId) return;
-      if (!ev.channel_id) {
-        lastChannelId = null;
-        serverMute = false;
-        serverDeaf = false;
-      } else {
-        lastChannelId = ev.channel_id;
-        serverMute = Boolean(ev.self_mute);
-        serverDeaf = Boolean(ev.self_deaf);
-      }
-    });
+    pulseStage = 0;
   }
 }
 
@@ -101,7 +82,7 @@ if (phoenix.ui && typeof phoenix.ui.addAccountButton === "function") {
       if (settings.fakeMute) settings.fakeDeafen = false;
       syncButtons();
       phoenix.ui.toast(settings.fakeMute ? "Fake Mute: ON" : "Fake Mute: OFF");
-      await applyMidVcChange("toggleMute");
+      await pulseVoice("toggleMute", Boolean(settings.fakeMute));
     },
   });
 
@@ -114,7 +95,7 @@ if (phoenix.ui && typeof phoenix.ui.addAccountButton === "function") {
       if (settings.fakeDeafen) settings.fakeMute = false;
       syncButtons();
       phoenix.ui.toast(settings.fakeDeafen ? "Fake Deafen: ON" : "Fake Deafen: OFF");
-      await applyMidVcChange("toggleDeafen");
+      await pulseVoice("toggleDeafen", Boolean(settings.fakeDeafen));
     },
   });
 }
@@ -123,7 +104,7 @@ if (phoenix.gateway && typeof phoenix.gateway.onSend === "function") {
   phoenix.gateway.onSend(4, (payload) => {
     if (!payload || typeof payload !== "object") return;
 
-    // Always allow disconnecting cleanly
+    // Always let voice disconnect pass through
     if (!payload.channel_id) {
       lastChannelId = null;
       serverMute = false;
@@ -134,7 +115,7 @@ if (phoenix.gateway && typeof phoenix.gateway.onSend === "function") {
     const switchingChannel = payload.channel_id !== lastChannelId;
     lastChannelId = payload.channel_id;
 
-    // Normal mode: pass everything through and track state
+    // Normal mode: pass everything through untouched
     if (!settings.fakeMute && !settings.fakeDeafen) {
       serverMute = Boolean(payload.self_mute);
       serverDeaf = Boolean(payload.self_deaf);
@@ -144,27 +125,23 @@ if (phoenix.gateway && typeof phoenix.gateway.onSend === "function") {
     const wantDeaf = Boolean(settings.fakeDeafen);
     const wantMute = Boolean(settings.fakeMute || settings.fakeDeafen);
 
-    // 1. Joining or switching VC: rewrite outgoing join frame directly
-    if (switchingChannel) {
+    // During stage 2 of our auto-pulse, ALWAYS drop the local-restore frame
+    if (pulseStage === 2) {
+      return false;
+    }
+
+    // Joining/switching VC OR stage 1 of our auto-pulse OR server doesn't match yet:
+    // Rewrite in-place and send to server!
+    if (switchingChannel || pulseStage === 1 || serverDeaf !== wantDeaf || serverMute !== wantMute) {
       payload.self_deaf = wantDeaf;
       payload.self_mute = wantMute;
       serverDeaf = wantDeaf;
       serverMute = wantMute;
+      if (pulseStage === 1) pulseStage = 0;
       return payload;
     }
 
-    // 2. Already in VC — first frame when desired fake state differs from server state:
-    // rewrite so server updates immediately!
-    if (serverDeaf !== wantDeaf || serverMute !== wantMute) {
-      payload.self_deaf = wantDeaf;
-      payload.self_mute = wantMute;
-      serverDeaf = wantDeaf;
-      serverMute = wantMute;
-      return payload;
-    }
-
-    // 3. Server already matches desired fake state:
-    // DROP outgoing unmute/undeafen frames so local audio stays live!
+    // Server already shows our fake state: drop any unmute/undeafen frame so local audio stays live
     if ((wantDeaf && !payload.self_deaf) || (wantMute && !payload.self_mute)) {
       return false;
     }
@@ -173,25 +150,25 @@ if (phoenix.gateway && typeof phoenix.gateway.onSend === "function") {
 
 phoenix.commands.register({
   name: "fakemute",
-  description: "Toggle Fake Mute (works instantly in VC)",
+  description: "Toggle Fake Mute",
   async execute(_args, ctx) {
     settings.fakeMute = !settings.fakeMute;
     if (settings.fakeMute) settings.fakeDeafen = false;
     syncButtons();
-    await applyMidVcChange("toggleMute");
-    ctx.reply(`Fake Mute is now **${settings.fakeMute ? "ON" : "OFF"}**.`);
+    await pulseVoice("toggleMute", Boolean(settings.fakeMute));
+    ctx.reply(`Fake Mute: **${settings.fakeMute ? "ON" : "OFF"}**`);
   },
 });
 
 phoenix.commands.register({
   name: "fakedeafen",
-  description: "Toggle Fake Deafen (works instantly in VC)",
+  description: "Toggle Fake Deafen",
   async execute(_args, ctx) {
     settings.fakeDeafen = !settings.fakeDeafen;
     if (settings.fakeDeafen) settings.fakeMute = false;
     syncButtons();
-    await applyMidVcChange("toggleDeafen");
-    ctx.reply(`Fake Deafen is now **${settings.fakeDeafen ? "ON" : "OFF"}**.`);
+    await pulseVoice("toggleDeafen", Boolean(settings.fakeDeafen));
+    ctx.reply(`Fake Deafen: **${settings.fakeDeafen ? "ON" : "OFF"}**`);
   },
 });
 
